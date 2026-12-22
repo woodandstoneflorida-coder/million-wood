@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseProjectNotes, escapeHtml } from '@/lib/document-notes';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +38,7 @@ export async function GET(req: Request) {
 
     const taxRate = Math.round((invoice.tax / (invoice.subtotal || 1)) * 100);
     const discount = Math.max(0, invoice.subtotal + invoice.tax - invoice.total);
+    const { projectTitle, notes: cleanNotes } = parseProjectNotes(invoice.notes);
 
     // HTML Template
     const htmlContent = `
@@ -223,6 +225,7 @@ export async function GET(req: Request) {
         ${client?.phone ? `<p>Tel: ${client.phone}</p>` : ''}
         ${client?.email ? `<p>Email: ${client.email}</p>` : ''}
         ${client?.taxId ? `<p>ID Fiscal: ${client.taxId}</p>` : ''}
+        ${projectTitle ? `<p style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee;"><strong>Proyecto:</strong> ${escapeHtml(projectTitle)}</p>` : ''}
       </div>
       <div class="invoice-info" style="text-align: right;">
         <h2 style="margin: 0 0 10px 0; font-size: 22px; color: #000;">FACTURA</h2>
@@ -256,9 +259,9 @@ export async function GET(req: Request) {
 
     <div class="summary-section" style="position: relative; z-index: 1;">
       <div class="notes-box">
-        ${invoice.notes ? `
+        ${cleanNotes ? `
           <h4>Términos y Notas:</h4>
-          <p>${invoice.notes.replace(/\n/g, '<br>')}</p>
+          <p>${escapeHtml(cleanNotes).replace(/\n/g, '<br>')}</p>
         ` : ''}
       </div>
       <div class="totals-box">

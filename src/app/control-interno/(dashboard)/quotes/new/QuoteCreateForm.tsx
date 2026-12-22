@@ -4,6 +4,7 @@ import React, { useState, useTransition, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Client, Quote, QuoteItem } from '@/lib/db';
 import { createQuoteAction, updateQuoteStatusAction, convertQuoteToInvoiceAction, updateQuoteAction } from '@/app/actions/quotes';
+import { parseProjectNotes, buildProjectNotes } from '@/lib/document-notes';
 import { 
   Plus, 
   Trash, 
@@ -46,7 +47,8 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
   const [clientAddress, setClientAddress] = useState(initialClient?.address || '');
   const [clientPhone, setClientPhone] = useState(initialClient?.phone || '');
   const [clientEmail, setClientEmail] = useState(initialClient?.email || '');
-  const [projectTitle, setProjectTitle] = useState(initialQuote?.notes?.split('Proyecto: ')[1]?.split('\n')[0] || '');
+  const parsedInitialNotes = parseProjectNotes(initialQuote?.notes);
+  const [projectTitle, setProjectTitle] = useState(parsedInitialNotes.projectTitle);
 
   // Dates - Initialize empty to avoid hydration mismatch, then set on mount
   const [date, setDate] = useState(initialQuote?.date || '');
@@ -63,12 +65,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
   }, [initialQuote]);
 
   const [status, setStatus] = useState<'pending' | 'accepted' | 'declined'>(initialQuote?.status || 'pending');
-  const [notes, setNotes] = useState(() => {
-    if (initialQuote?.notes) {
-      return initialQuote.notes.replace(/Proyecto:.*?\n/, '');
-    }
-    return '';
-  });
+  const [notes, setNotes] = useState(parsedInitialNotes.notes);
 
   // Dynamic Items
   const [items, setItems] = useState<QuoteItem[]>(initialQuote?.items || [
@@ -146,7 +143,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
       const hasItems = state.items.some(item => item.description.trim().length > 0 || item.price > 0);
 
       if (hasClient || hasItems) {
-        const finalNotes = state.projectTitle ? `Proyecto: ${state.projectTitle}\n${state.notes}` : state.notes;
+        const finalNotes = buildProjectNotes(state.projectTitle, state.notes);
         const normalizedItems = normalizeItems(state.items);
         const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
         const taxVal = subtotalVal * ((Number(state.taxRate) || 0) / 100);
@@ -225,7 +222,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
       return;
     }
 
-    const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
+    const finalNotes = buildProjectNotes(projectTitle, notes);
 
     startTransition(async () => {
       const clientIdToSave = selectedClientId || 'generic-client';
@@ -325,7 +322,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
   const ensureSaved = async (): Promise<string | null> => {
     setError(null);
     const clientIdToSave = selectedClientId || 'generic-client';
-    const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
+    const finalNotes = buildProjectNotes(projectTitle, notes);
     const normalizedItems = normalizeItems(items);
     const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
     const taxVal = subtotalVal * ((Number(taxRate) || 0) / 100);

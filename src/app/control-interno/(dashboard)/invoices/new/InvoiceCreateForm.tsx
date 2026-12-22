@@ -4,6 +4,7 @@ import React, { useState, useTransition, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Client, Invoice, InvoiceItem } from '@/lib/db';
 import { createInvoiceAction, updateInvoiceStatusAction, updateInvoiceAction } from '@/app/actions/invoices';
+import { parseProjectNotes, buildProjectNotes } from '@/lib/document-notes';
 import { 
   Plus, 
   Trash, 
@@ -45,7 +46,8 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
   const [clientAddress, setClientAddress] = useState(initialClient?.address || '');
   const [clientPhone, setClientPhone] = useState(initialClient?.phone || '');
   const [clientEmail, setClientEmail] = useState(initialClient?.email || '');
-  const [projectTitle, setProjectTitle] = useState(initialInvoice?.notes?.split('Proyecto: ')[1]?.split('\n')[0] || '');
+  const parsedInitialNotes = parseProjectNotes(initialInvoice?.notes);
+  const [projectTitle, setProjectTitle] = useState(parsedInitialNotes.projectTitle);
 
   // Dates
   const [date, setDate] = useState(initialInvoice?.date || '');
@@ -62,13 +64,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
   }, [initialInvoice]);
 
   const [status, setStatus] = useState<'pending' | 'paid' | 'cancelled'>(initialInvoice?.status || 'pending');
-  const [notes, setNotes] = useState(() => {
-    if (initialInvoice?.notes) {
-      // Remove "Proyecto: ..." prefix if present to keep it clean
-      return initialInvoice.notes.replace(/Proyecto:.*?\n/, '');
-    }
-    return '';
-  });
+  const [notes, setNotes] = useState(parsedInitialNotes.notes);
 
   // Dynamic Items
   const [items, setItems] = useState<InvoiceItem[]>(initialInvoice?.items || [
@@ -153,7 +149,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
     }
 
     // Attach project title to notes if provided
-    const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
+    const finalNotes = buildProjectNotes(projectTitle, notes);
 
     startTransition(async () => {
       // If we don't have a database Client matching this name, create a dummy ID
@@ -237,7 +233,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
   const ensureSaved = async (): Promise<string | null> => {
     setError(null);
     const clientIdToSave = selectedClientId || 'generic-client';
-    const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
+    const finalNotes = buildProjectNotes(projectTitle, notes);
     const normalizedItems = normalizeItems(items);
     const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
     const taxVal = subtotalVal * ((Number(taxRate) || 0) / 100);

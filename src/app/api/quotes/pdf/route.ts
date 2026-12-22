@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { parseProjectNotes, escapeHtml } from '@/lib/document-notes';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,7 @@ export async function GET(req: Request) {
 
     const taxRate = Math.round((quote.tax / (quote.subtotal || 1)) * 100);
     const discount = Math.max(0, quote.subtotal + quote.tax - quote.total);
+    const { projectTitle, notes: cleanNotes } = parseProjectNotes(quote.notes);
 
     // HTML Template
     const htmlContent = `
@@ -222,6 +224,7 @@ export async function GET(req: Request) {
         ${client?.phone ? `<p>Tel: ${client.phone}</p>` : ''}
         ${client?.email ? `<p>Email: ${client.email}</p>` : ''}
         ${client?.taxId ? `<p>ID Fiscal: ${client.taxId}</p>` : ''}
+        ${projectTitle ? `<p style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee;"><strong>Proyecto:</strong> ${escapeHtml(projectTitle)}</p>` : ''}
       </div>
       <div class="quote-info" style="text-align: right;">
         <h2 style="margin: 0 0 10px 0; font-size: 22px; color: #000; letter-spacing: 0.5px;">COTIZACIÓN</h2>
@@ -255,9 +258,9 @@ export async function GET(req: Request) {
 
     <div class="summary-section" style="position: relative; z-index: 1;">
       <div class="notes-box">
-        ${quote.notes ? `
+        ${cleanNotes ? `
           <h4>Notas y Plazos:</h4>
-          <p>${quote.notes.replace(/\n/g, '<br>')}</p>
+          <p>${escapeHtml(cleanNotes).replace(/\n/g, '<br>')}</p>
         ` : ''}
       </div>
       ${!quote.isOptionsList ? `
