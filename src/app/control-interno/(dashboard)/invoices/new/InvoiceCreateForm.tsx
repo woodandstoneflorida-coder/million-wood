@@ -37,11 +37,14 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
   const invoiceNumber = initialInvoice?.invoiceNumber || nextInvoiceNumber || 'NEW';
 
   // Client Data Fields (Auto-filled by dropdown or manual edit)
+  const initialClient = initialInvoice?.clientId
+    ? clients.find(c => c.id === initialInvoice.clientId)
+    : undefined;
   const [selectedClientId, setSelectedClientId] = useState(initialInvoice?.clientId || '');
   const [clientName, setClientName] = useState(initialInvoice?.clientName || '');
-  const [clientAddress, setClientAddress] = useState('');
-  const [clientPhone, setClientPhone] = useState('');
-  const [clientEmail, setClientEmail] = useState('');
+  const [clientAddress, setClientAddress] = useState(initialClient?.address || '');
+  const [clientPhone, setClientPhone] = useState(initialClient?.phone || '');
+  const [clientEmail, setClientEmail] = useState(initialClient?.email || '');
   const [projectTitle, setProjectTitle] = useState(initialInvoice?.notes?.split('Proyecto: ')[1]?.split('\n')[0] || '');
 
   // Dates
@@ -79,21 +82,21 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
     }
     return 7; // Default 7% FL Sales Tax
   });
-  const [discount, setDiscount] = useState<number | ''>(0);
+  const [discount, setDiscount] = useState<number | ''>(() => {
+    if (initialInvoice) {
+      const restored = Math.max(0, Number((initialInvoice.subtotal + initialInvoice.tax - initialInvoice.total).toFixed(2)));
+      return restored > 0.01 ? restored : 0;
+    }
+    return 0;
+  });
   const [anticipo, setAnticipo] = useState<number | ''>(initialInvoice?.anticipo || '');
 
-  // Auto-fetch client metadata when selectedClientId matches
-  useEffect(() => {
-    if (selectedClientId) {
-      const client = clients.find(c => c.id === selectedClientId);
-      if (client) {
-        setClientName(client.name);
-        setClientAddress(client.address || '');
-        setClientPhone(client.phone || '');
-        setClientEmail(client.email || '');
-      }
-    }
-  }, [selectedClientId, clients]);
+  const normalizeItems = (list: InvoiceItem[]): InvoiceItem[] =>
+    list.map(item => ({
+      description: item.description,
+      quantity: Number(item.quantity) || 0,
+      price: Number(item.price) || 0,
+    }));
 
   // Totals Calculations
   const subtotal = items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0)), 0);
@@ -122,6 +125,14 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
 
   const handleLoadCustomer = (clientId: string) => {
     setSelectedClientId(clientId);
+    if (!clientId) return;
+    const client = clients.find(c => c.id === clientId);
+    if (client) {
+      setClientName(client.name);
+      setClientAddress(client.address || '');
+      setClientPhone(client.phone || '');
+      setClientEmail(client.email || '');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -134,7 +145,8 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
       return;
     }
 
-    const invalidItems = items.some(item => !item.description.trim() || item.quantity <= 0 || item.price < 0);
+    const normalizedItems = normalizeItems(items);
+    const invalidItems = normalizedItems.some(item => !item.description.trim() || item.quantity <= 0 || item.price < 0);
     if (invalidItems) {
       setError('Por favor complete todos los campos de los items con valores válidos.');
       return;
@@ -157,7 +169,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
           clientEmail,
           date,
           dueDate,
-          items,
+          items: normalizedItems,
           notes: finalNotes,
           subtotal,
           tax,
@@ -173,7 +185,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
           clientEmail,
           date,
           dueDate,
-          items,
+          items: normalizedItems,
           notes: finalNotes,
           subtotal,
           tax,
@@ -186,7 +198,10 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
         setError(response.error);
       } else {
         setSuccessMsg('Factura guardada exitosamente.');
-        const res = response as any;
+        const res = response as { invoiceId?: string; clientId?: string };
+        if (res.clientId) {
+          setSelectedClientId(res.clientId);
+        }
         if (res.invoiceId) {
           setInvoiceId(res.invoiceId);
           setIsSaved(true);
@@ -195,6 +210,8 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
         }
         if (!isEditMode) {
           router.push('/control-interno/invoices');
+        } else {
+          router.refresh();
         }
       }
     });
@@ -218,14 +235,16 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
 
   // Helper to background save before printing/downloading/sharing
   const ensureSaved = async (): Promise<string | null> => {
+    setError(null);
     const clientIdToSave = selectedClientId || 'generic-client';
     const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
-    const subtotalVal = items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0)), 0);
+    const normalizedItems = normalizeItems(items);
+    const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
     const taxVal = subtotalVal * ((Number(taxRate) || 0) / 100);
     const totalVal = Math.max(0, subtotalVal - (Number(discount) || 0) + taxVal);
 
     if (invoiceId) {
-      await updateInvoiceAction(invoiceId, {
+      const response = await updateInvoiceAction(invoiceId, {
         clientId: clientIdToSave,
         clientName: clientName || 'Cliente Factura',
         clientAddress,
@@ -233,13 +252,24 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
         clientEmail,
         date,
         dueDate,
-        items,
+        items: normalizedItems,
         notes: finalNotes,
         subtotal: subtotalVal,
         tax: taxVal,
         total: totalVal,
         anticipo: Number(anticipo) || 0,
       });
+
+      if (response.error) {
+        setError(response.error);
+        return null;
+      }
+
+      if (response.clientId) {
+        setSelectedClientId(response.clientId);
+      }
+      setIsSaved(true);
+      router.refresh();
       return invoiceId;
     }
 
@@ -251,7 +281,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
       clientEmail,
       date,
       dueDate,
-      items,
+      items: normalizedItems,
       notes: finalNotes,
       subtotal: subtotalVal,
       tax: taxVal,
@@ -260,8 +290,12 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
     });
 
     if (response.success && response.invoiceId) {
+      if (response.clientId) {
+        setSelectedClientId(response.clientId);
+      }
       setInvoiceId(response.invoiceId);
       setIsSaved(true);
+      router.refresh();
       return response.invoiceId;
     } else {
       setError(response.error || 'Ocurrió un error al guardar automáticamente.');
@@ -274,7 +308,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
     const newWindow = window.open('about:blank', '_blank');
     const id = await ensureSaved();
     if (id && newWindow) {
-      newWindow.location.href = `/api/invoices/pdf?id=${id}&signature=${includeSignature}`;
+      newWindow.location.href = `/api/invoices/pdf?id=${id}&signature=${includeSignature}&t=${Date.now()}`;
     } else if (newWindow) {
       newWindow.close();
     }
@@ -284,7 +318,7 @@ export default function InvoiceCreateForm({ clients, initialInvoice, nextInvoice
     const newWindow = window.open('about:blank', '_blank');
     const id = await ensureSaved();
     if (id && newWindow) {
-      newWindow.location.href = `/api/invoices/pdf?id=${id}&signature=${includeSignature}`;
+      newWindow.location.href = `/api/invoices/pdf?id=${id}&signature=${includeSignature}&t=${Date.now()}`;
     } else if (newWindow) {
       newWindow.close();
     }

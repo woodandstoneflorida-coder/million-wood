@@ -36,12 +36,12 @@ export async function createInvoiceAction(data: {
       });
       finalClientId = newClient.id;
     } else {
-      // Update existing client with latest details
+      // Update existing client with latest details without wiping omitted fields
       await db.updateClient(finalClientId, {
         name: data.clientName,
-        email: data.clientEmail || '',
-        phone: data.clientPhone || '',
-        address: data.clientAddress || '',
+        ...(data.clientEmail !== undefined ? { email: data.clientEmail } : {}),
+        ...(data.clientPhone !== undefined ? { phone: data.clientPhone } : {}),
+        ...(data.clientAddress !== undefined ? { address: data.clientAddress } : {}),
       });
     }
 
@@ -60,10 +60,11 @@ export async function createInvoiceAction(data: {
     });
 
     revalidatePath('/control-interno/invoices');
+    revalidatePath('/control-interno/clients');
     revalidatePath('/control-interno/dashboard');
     revalidatePath('/control-interno/accounting');
     
-    return { success: true, invoiceId: newInvoice.id };
+    return { success: true, invoiceId: newInvoice.id, clientId: finalClientId };
   } catch (error) {
     console.error('Error in createInvoiceAction:', error);
     return { error: 'Ocurrió un error al registrar la factura.' };
@@ -118,12 +119,12 @@ export async function updateInvoiceAction(id: string, data: {
       });
       finalClientId = newClient.id;
     } else {
-      // Update existing client with latest details
+      // Update existing client with latest details without wiping omitted fields
       await db.updateClient(finalClientId, {
         name: data.clientName,
-        email: data.clientEmail || '',
-        phone: data.clientPhone || '',
-        address: data.clientAddress || '',
+        ...(data.clientEmail !== undefined ? { email: data.clientEmail } : {}),
+        ...(data.clientPhone !== undefined ? { phone: data.clientPhone } : {}),
+        ...(data.clientAddress !== undefined ? { address: data.clientAddress } : {}),
       });
     }
 
@@ -142,10 +143,11 @@ export async function updateInvoiceAction(id: string, data: {
 
     revalidatePath(`/control-interno/invoices/${id}`);
     revalidatePath('/control-interno/invoices');
+    revalidatePath('/control-interno/clients');
     revalidatePath('/control-interno/dashboard');
     revalidatePath('/control-interno/accounting');
     
-    return { success: true };
+    return { success: true, clientId: finalClientId };
   } catch (error) {
     console.error('Error in updateInvoiceAction:', error);
     return { error: 'Ocurrió un error al actualizar la factura.' };

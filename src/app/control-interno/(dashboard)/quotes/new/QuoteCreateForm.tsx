@@ -38,11 +38,14 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
   const quoteNumber = initialQuote?.quoteNumber || nextQuoteNumber || 'NEW';
 
   // Client Data Fields
+  const initialClient = initialQuote?.clientId
+    ? clients.find(c => c.id === initialQuote.clientId)
+    : undefined;
   const [selectedClientId, setSelectedClientId] = useState(initialQuote?.clientId || '');
   const [clientName, setClientName] = useState(initialQuote?.clientName || '');
-  const [clientAddress, setClientAddress] = useState('');
-  const [clientPhone, setClientPhone] = useState('');
-  const [clientEmail, setClientEmail] = useState('');
+  const [clientAddress, setClientAddress] = useState(initialClient?.address || '');
+  const [clientPhone, setClientPhone] = useState(initialClient?.phone || '');
+  const [clientEmail, setClientEmail] = useState(initialClient?.email || '');
   const [projectTitle, setProjectTitle] = useState(initialQuote?.notes?.split('Proyecto: ')[1]?.split('\n')[0] || '');
 
   // Dates - Initialize empty to avoid hydration mismatch, then set on mount
@@ -79,13 +82,29 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
     }
     return 7;
   });
-  const [discount, setDiscount] = useState<number | ''>(0);
+  const [discount, setDiscount] = useState<number | ''>(() => {
+    if (initialQuote) {
+      const restored = Math.max(0, Number((initialQuote.subtotal + initialQuote.tax - initialQuote.total).toFixed(2)));
+      return restored > 0.01 ? restored : 0;
+    }
+    return 0;
+  });
   const [anticipo, setAnticipo] = useState<number | ''>(initialQuote?.anticipo || '');
   const [isOptionsList, setIsOptionsList] = useState(initialQuote?.isOptionsList || false);
+
+  const normalizeItems = (list: QuoteItem[]): QuoteItem[] =>
+    list.map(item => ({
+      description: item.description,
+      quantity: Number(item.quantity) || 0,
+      price: Number(item.price) || 0,
+    }));
 
   // Auto-save state ref
   const stateRef = React.useRef({
     clientName,
+    clientAddress,
+    clientPhone,
+    clientEmail,
     selectedClientId,
     projectTitle,
     notes,
@@ -101,6 +120,9 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
   useEffect(() => {
     stateRef.current = {
       clientName,
+      clientAddress,
+      clientPhone,
+      clientEmail,
       selectedClientId,
       projectTitle,
       notes,
@@ -112,7 +134,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
       discount,
       isOptionsList,
     };
-  }, [clientName, selectedClientId, projectTitle, notes, items, date, dueDate, isSaved, taxRate, discount, isOptionsList]);
+  }, [clientName, clientAddress, clientPhone, clientEmail, selectedClientId, projectTitle, notes, items, date, dueDate, isSaved, taxRate, discount, isOptionsList]);
 
   // Component unmount / navigation auto-save hook
   useEffect(() => {
@@ -125,16 +147,20 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
 
       if (hasClient || hasItems) {
         const finalNotes = state.projectTitle ? `Proyecto: ${state.projectTitle}\n${state.notes}` : state.notes;
-        const subtotalVal = state.items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0)), 0);
+        const normalizedItems = normalizeItems(state.items);
+        const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
         const taxVal = subtotalVal * ((Number(state.taxRate) || 0) / 100);
         const totalVal = Math.max(0, subtotalVal - (Number(state.discount) || 0) + taxVal);
 
         createQuoteAction({
           clientId: state.selectedClientId || 'generic-client',
           clientName: state.clientName || 'Cliente Autoguardado',
+          clientAddress: state.clientAddress,
+          clientPhone: state.clientPhone,
+          clientEmail: state.clientEmail,
           date: state.date,
           dueDate: state.dueDate,
-          items: state.items,
+          items: normalizedItems,
           notes: finalNotes,
           subtotal: subtotalVal,
           tax: taxVal,
@@ -145,18 +171,17 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
     };
   }, []);
 
-  // Auto-fetch client metadata
-  useEffect(() => {
-    if (selectedClientId) {
-      const client = clients.find(c => c.id === selectedClientId);
-      if (client) {
-        setClientName(client.name);
-        setClientAddress(client.address || '');
-        setClientPhone(client.phone || '');
-        setClientEmail(client.email || '');
-      }
+  const handleLoadCustomer = (clientId: string) => {
+    setSelectedClientId(clientId);
+    if (!clientId) return;
+    const client = clients.find(c => c.id === clientId);
+    if (client) {
+      setClientName(client.name);
+      setClientAddress(client.address || '');
+      setClientPhone(client.phone || '');
+      setClientEmail(client.email || '');
     }
-  }, [selectedClientId, clients]);
+  };
 
   // Calculations
   const subtotal = items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0)), 0);
@@ -193,7 +218,8 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
       return;
     }
 
-    const invalidItems = items.some(item => !item.description.trim() || item.quantity <= 0 || item.price < 0);
+    const normalizedItems = normalizeItems(items);
+    const invalidItems = normalizedItems.some(item => !item.description.trim() || item.quantity <= 0 || item.price < 0);
     if (invalidItems) {
       setError('Por favor complete todos los campos de los items con valores válidos.');
       return;
@@ -209,9 +235,12 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         response = await updateQuoteAction(quoteId, {
           clientId: clientIdToSave,
           clientName,
+          clientAddress,
+          clientPhone,
+          clientEmail,
           date,
           dueDate,
-          items,
+          items: normalizedItems,
           notes: finalNotes,
           subtotal,
           tax,
@@ -223,9 +252,12 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         response = await createQuoteAction({
           clientId: clientIdToSave,
           clientName,
+          clientAddress,
+          clientPhone,
+          clientEmail,
           date,
           dueDate,
-          items,
+          items: normalizedItems,
           notes: finalNotes,
           subtotal,
           tax,
@@ -239,7 +271,10 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         setError(response.error);
       } else {
         setSuccessMsg('Cotización guardada exitosamente.');
-        const res = response as any;
+        const res = response as { quoteId?: string; clientId?: string };
+        if (res.clientId) {
+          setSelectedClientId(res.clientId);
+        }
         if (res.quoteId) {
           setQuoteId(res.quoteId);
           setIsSaved(true);
@@ -248,6 +283,8 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         }
         if (!isEditMode) {
           router.push('/control-interno/quotes');
+        } else {
+          router.refresh();
         }
       }
     });
@@ -286,14 +323,16 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
 
   // Helper to background save before printing/downloading/sharing
   const ensureSaved = async (): Promise<string | null> => {
+    setError(null);
     const clientIdToSave = selectedClientId || 'generic-client';
     const finalNotes = projectTitle ? `Proyecto: ${projectTitle}\n${notes}` : notes;
-    const subtotalVal = items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.price) || 0)), 0);
+    const normalizedItems = normalizeItems(items);
+    const subtotalVal = normalizedItems.reduce((sum, item) => sum + (item.quantity * item.price), 0);
     const taxVal = subtotalVal * ((Number(taxRate) || 0) / 100);
     const totalVal = Math.max(0, subtotalVal - (Number(discount) || 0) + taxVal);
 
     if (quoteId) {
-      await updateQuoteAction(quoteId, {
+      const response = await updateQuoteAction(quoteId, {
         clientId: clientIdToSave,
         clientName: clientName || 'Cliente Cotización',
         clientAddress,
@@ -301,7 +340,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         clientEmail,
         date,
         dueDate,
-        items,
+        items: normalizedItems,
         notes: finalNotes,
         subtotal: subtotalVal,
         tax: taxVal,
@@ -309,6 +348,17 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
         anticipo: Number(anticipo) || 0,
         isOptionsList,
       });
+
+      if (response.error) {
+        setError(response.error);
+        return null;
+      }
+
+      if (response.clientId) {
+        setSelectedClientId(response.clientId);
+      }
+      setIsSaved(true);
+      router.refresh();
       return quoteId;
     }
 
@@ -320,7 +370,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
       clientEmail,
       date,
       dueDate,
-      items,
+      items: normalizedItems,
       notes: finalNotes,
       subtotal: subtotalVal,
       tax: taxVal,
@@ -330,8 +380,12 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
     });
 
     if (response.success && response.quoteId) {
+      if (response.clientId) {
+        setSelectedClientId(response.clientId);
+      }
       setQuoteId(response.quoteId);
       setIsSaved(true);
+      router.refresh();
       return response.quoteId;
     } else {
       setError(response.error || 'Ocurrió un error al guardar automáticamente.');
@@ -344,7 +398,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
     const newWindow = window.open('about:blank', '_blank');
     const id = await ensureSaved();
     if (id && newWindow) {
-      newWindow.location.href = `/api/quotes/pdf?id=${id}&signature=${includeSignature}`;
+      newWindow.location.href = `/api/quotes/pdf?id=${id}&signature=${includeSignature}&t=${Date.now()}`;
     } else if (newWindow) {
       newWindow.close();
     }
@@ -354,7 +408,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
     const newWindow = window.open('about:blank', '_blank');
     const id = await ensureSaved();
     if (id && newWindow) {
-      newWindow.location.href = `/api/quotes/pdf?id=${id}&signature=${includeSignature}`;
+      newWindow.location.href = `/api/quotes/pdf?id=${id}&signature=${includeSignature}&t=${Date.now()}`;
     } else if (newWindow) {
       newWindow.close();
     }
@@ -428,7 +482,7 @@ export default function QuoteCreateForm({ clients, initialQuote, nextQuoteNumber
               <span className="text-[10px] font-bold uppercase tracking-wider text-light-gray/40">Cliente / Bill To</span>
               <select
                 value={selectedClientId}
-                onChange={(e) => setSelectedClientId(e.target.value)}
+                onChange={(e) => handleLoadCustomer(e.target.value)}
                 disabled={isPending}
                 className="rounded bg-matte-black/60 border border-charcoal px-2.5 py-1 text-xs text-foreground outline-none transition"
               >

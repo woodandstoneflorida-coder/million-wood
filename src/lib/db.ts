@@ -571,11 +571,11 @@ export const db = {
       await pg`
         UPDATE mw_clients 
         SET 
-          name = COALESCE(${client.name}, name),
-          email = COALESCE(${client.email}, email),
-          phone = COALESCE(${client.phone}, phone),
-          address = COALESCE(${client.address}, address),
-          tax_id = COALESCE(${client.taxId}, tax_id)
+          name = COALESCE(${client.name ?? null}, name),
+          email = COALESCE(${client.email ?? null}, email),
+          phone = COALESCE(${client.phone ?? null}, phone),
+          address = COALESCE(${client.address ?? null}, address),
+          tax_id = COALESCE(${client.taxId ?? null}, tax_id)
         WHERE id = ${id}
       `;
       return;
@@ -584,9 +584,12 @@ export const db = {
     const data = await getLocalData();
     const idx = data.clients.findIndex(c => c.id === id);
     if (idx !== -1) {
+      const definedUpdates = Object.fromEntries(
+        Object.entries(client).filter(([, value]) => value !== undefined)
+      );
       data.clients[idx] = { 
         ...data.clients[idx], 
-        ...client,
+        ...definedUpdates,
       } as Client;
       await saveLocalData(data);
     }
@@ -728,19 +731,34 @@ export const db = {
   async updateInvoice(id: string, invoice: Partial<Omit<Invoice, 'id' | 'invoiceNumber' | 'createdAt'>>): Promise<void> {
     const pg = await getPostgresClient();
     if (pg) {
+      const existingRows = await pg`
+        SELECT client_id, client_name, date, due_date, items, subtotal, tax, total, anticipo, notes
+        FROM mw_invoices
+        WHERE id = ${id}
+      `;
+      const current = existingRows[0];
+      if (!current) return;
+
+      const itemsValue =
+        invoice.items !== undefined
+          ? JSON.stringify(invoice.items)
+          : typeof current.items === 'string'
+            ? current.items
+            : JSON.stringify(current.items);
+
       await pg`
         UPDATE mw_invoices 
         SET 
-          client_id = ${invoice.clientId},
-          client_name = ${invoice.clientName},
-          date = ${invoice.date},
-          due_date = ${invoice.dueDate},
-          items = ${JSON.stringify(invoice.items)},
-          subtotal = ${invoice.subtotal},
-          tax = ${invoice.tax},
-          total = ${invoice.total},
-          anticipo = ${invoice.anticipo ?? 0},
-          notes = ${invoice.notes || null}
+          client_id = ${invoice.clientId ?? current.client_id},
+          client_name = ${invoice.clientName ?? current.client_name},
+          date = ${invoice.date ?? current.date},
+          due_date = ${invoice.dueDate ?? current.due_date},
+          items = ${itemsValue},
+          subtotal = ${invoice.subtotal ?? current.subtotal},
+          tax = ${invoice.tax ?? current.tax},
+          total = ${invoice.total ?? current.total},
+          anticipo = ${invoice.anticipo ?? current.anticipo ?? 0},
+          notes = ${invoice.notes !== undefined ? (invoice.notes || null) : current.notes}
         WHERE id = ${id}
       `;
       return;
@@ -749,9 +767,12 @@ export const db = {
     const data = await getLocalData();
     const idx = data.invoices.findIndex(inv => inv.id === id);
     if (idx !== -1) {
+      const definedUpdates = Object.fromEntries(
+        Object.entries(invoice).filter(([, value]) => value !== undefined)
+      );
       data.invoices[idx] = { 
         ...data.invoices[idx], 
-        ...invoice,
+        ...definedUpdates,
       } as Invoice;
       await saveLocalData(data);
     }
@@ -847,20 +868,35 @@ export const db = {
   async updateQuote(id: string, quote: Partial<Omit<Quote, 'id' | 'quoteNumber' | 'createdAt'>>): Promise<void> {
     const pg = await getPostgresClient();
     if (pg) {
+      const existingRows = await pg`
+        SELECT client_id, client_name, date, due_date, items, subtotal, tax, total, anticipo, is_options_list, notes
+        FROM mw_quotes
+        WHERE id = ${id}
+      `;
+      const current = existingRows[0];
+      if (!current) return;
+
+      const itemsValue =
+        quote.items !== undefined
+          ? JSON.stringify(quote.items)
+          : typeof current.items === 'string'
+            ? current.items
+            : JSON.stringify(current.items);
+
       await pg`
         UPDATE mw_quotes 
         SET 
-          client_id = ${quote.clientId},
-          client_name = ${quote.clientName},
-          date = ${quote.date},
-          due_date = ${quote.dueDate},
-          items = ${JSON.stringify(quote.items)},
-          subtotal = ${quote.subtotal},
-          tax = ${quote.tax},
-          total = ${quote.total},
-          anticipo = ${quote.anticipo ?? 0},
-          is_options_list = ${quote.isOptionsList ?? false},
-          notes = ${quote.notes || null}
+          client_id = ${quote.clientId ?? current.client_id},
+          client_name = ${quote.clientName ?? current.client_name},
+          date = ${quote.date ?? current.date},
+          due_date = ${quote.dueDate ?? current.due_date},
+          items = ${itemsValue},
+          subtotal = ${quote.subtotal ?? current.subtotal},
+          tax = ${quote.tax ?? current.tax},
+          total = ${quote.total ?? current.total},
+          anticipo = ${quote.anticipo ?? current.anticipo ?? 0},
+          is_options_list = ${quote.isOptionsList ?? current.is_options_list ?? false},
+          notes = ${quote.notes !== undefined ? (quote.notes || null) : current.notes}
         WHERE id = ${id}
       `;
       return;
@@ -869,9 +905,12 @@ export const db = {
     const data = await getLocalData();
     const idx = data.quotes.findIndex(q => q.id === id);
     if (idx !== -1) {
+      const definedUpdates = Object.fromEntries(
+        Object.entries(quote).filter(([, value]) => value !== undefined)
+      );
       data.quotes[idx] = { 
         ...data.quotes[idx], 
-        ...quote,
+        ...definedUpdates,
       } as Quote;
       await saveLocalData(data);
     }

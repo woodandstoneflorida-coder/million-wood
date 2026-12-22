@@ -37,12 +37,12 @@ export async function createQuoteAction(data: {
       });
       finalClientId = newClient.id;
     } else {
-      // Update existing client with latest details
+      // Update existing client with latest details without wiping omitted fields
       await db.updateClient(finalClientId, {
         name: data.clientName,
-        email: data.clientEmail || '',
-        phone: data.clientPhone || '',
-        address: data.clientAddress || '',
+        ...(data.clientEmail !== undefined ? { email: data.clientEmail } : {}),
+        ...(data.clientPhone !== undefined ? { phone: data.clientPhone } : {}),
+        ...(data.clientAddress !== undefined ? { address: data.clientAddress } : {}),
       });
     }
 
@@ -62,8 +62,9 @@ export async function createQuoteAction(data: {
     });
 
     revalidatePath('/control-interno/quotes');
+    revalidatePath('/control-interno/clients');
     revalidatePath('/control-interno/dashboard');
-    return { success: true, quoteId: newQuote.id };
+    return { success: true, quoteId: newQuote.id, clientId: finalClientId };
   } catch (error) {
     console.error('Error in createQuoteAction:', error);
     return { error: 'Ocurrió un error al registrar la cotización.' };
@@ -131,12 +132,12 @@ export async function updateQuoteAction(id: string, data: {
       });
       finalClientId = newClient.id;
     } else {
-      // Update existing client with latest details
+      // Update existing client with latest details without wiping omitted fields
       await db.updateClient(finalClientId, {
         name: data.clientName,
-        email: data.clientEmail || '',
-        phone: data.clientPhone || '',
-        address: data.clientAddress || '',
+        ...(data.clientEmail !== undefined ? { email: data.clientEmail } : {}),
+        ...(data.clientPhone !== undefined ? { phone: data.clientPhone } : {}),
+        ...(data.clientAddress !== undefined ? { address: data.clientAddress } : {}),
       });
     }
 
@@ -156,9 +157,10 @@ export async function updateQuoteAction(id: string, data: {
 
     revalidatePath(`/control-interno/quotes/${id}`);
     revalidatePath('/control-interno/quotes');
+    revalidatePath('/control-interno/clients');
     revalidatePath('/control-interno/dashboard');
     
-    return { success: true };
+    return { success: true, clientId: finalClientId };
   } catch (error) {
     console.error('Error in updateQuoteAction:', error);
     return { error: 'Ocurrió un error al actualizar la cotización.' };
